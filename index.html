@@ -196,14 +196,20 @@ function renderVideo(v){
   app.querySelectorAll('.it').forEach(c=>setupStatus(c,v));
 }
 
-function setupStatus(c,v){const id=c.dataset.item,st=c.querySelector('.st');
+const SB_URL='https://npthlqegwvosaijjchcd.supabase.co/rest/v1/review_status',SB_KEY='sb_publishable_gUTWH9Pi8sx0gJXRi2NLjg_ZODoVy73';let SB=false,CUR=null;
+const SBH={apikey:SB_KEY,Authorization:'Bearer '+SB_KEY,'Content-Type':'application/json'};
+async function sbLoad(){const r=await fetch(SB_URL+'?select=item,video,status,note,by_name,created_at&order=created_at.asc',{headers:SBH});if(!r.ok)throw 0;
+  (await r.json()).forEach(x=>{saved[x.item]={item:x.item,video:x.video,status:x.status,note:x.note||'',at:x.created_at,byName:x.by_name||''}})}
+async function sbSave(d){const r=await fetch(SB_URL,{method:'POST',headers:SBH,body:JSON.stringify({item:d.item,video:d.video,report:(d.report||'').split(' · ').pop().slice(0,20),status:d.status,note:d.note,by_name:d.byName})});if(!r.ok)throw 0}
+function setupStatus(c,v){CUR=v;const id=c.dataset.item,st=c.querySelector('.st');
   st.innerHTML='<div class="row" role="radiogroup" aria-label="Status"><span class="lab">Status · Durum</span>'+OPTS.map(([val,l])=>'<label data-v="'+val+'"><input type="radio" name="s-'+id+'" value="'+val+'"><i></i>'+l+'</label>').join('')+'</div>'+
-  '<textarea hidden placeholder="Reason (required for a required item) · Gerekçe (zorunlu maddede gerekli)"></textarea><div class="row"><button type="button" disabled>Save status · Durumu kaydet</button><span class="msg"></span></div>';
+  (SB?'<div class="row"><input class="nm" maxlength="80" placeholder="Your name · Adınız" style="flex:1;min-width:180px;padding:7px 10px;border:1px solid #cfd8dc;border-radius:8px;font:inherit"></div>':'')+'<textarea hidden placeholder="Reason (required for a required item) · Gerekçe (zorunlu maddede gerekli)"></textarea><div class="row"><button type="button" disabled>Save status · Durumu kaydet</button><span class="msg"></span></div>';
   c.querySelectorAll('input').forEach(r=>r.addEventListener('change',()=>{sync(c);const m=c.querySelector('.msg');m.className='msg';m.textContent='Not saved yet · Henüz kaydedilmedi'}));
   c.querySelector('textarea').addEventListener('input',()=>sync(c));
+  const nmi=c.querySelector('.nm');if(nmi){try{nmi.value=localStorage.getItem('dv_name')||''}catch(e){}}
   c.querySelector('button').addEventListener('click',async()=>{const b=c.querySelector('button'),m=c.querySelector('.msg');b.disabled=true;m.className='msg';m.textContent='Saving… · Kaydediliyor…';
     const val=sel(c);const data={item:id,video:v.slug,report:v.title+' · '+v.review,status:val,note:val==='no'?c.querySelector('textarea').value.trim():'',at:new Date().toISOString(),by:me||''};
-    try{await db.doc('status/'+id).set(data);saved[id]=data;showSaved(c)}catch(e){m.className='msg err';m.textContent='Could not save · Kaydedilemedi';sync(c)}});
+    try{if(SB){const nm=(c.querySelector('.nm')||{}).value||'';try{localStorage.setItem('dv_name',nm.trim())}catch(e){};data.byName=nm.trim();await sbSave(data)}else{await db.doc('status/'+id).set(data)}saved[id]=data;showSaved(c)}catch(e){m.className='msg err';m.textContent='Could not save · Kaydedilemedi';sync(c)}});
   paintStatus(c)}
 function sel(c){const r=c.querySelector('input:checked');return r?r.value:''}
 function sync(c){const v=sel(c),ta=c.querySelector('textarea'),b=c.querySelector('button');ta.hidden=v!=='no';
@@ -211,7 +217,7 @@ function sync(c){const v=sel(c),ta=c.querySelector('textarea'),b=c.querySelector
   b.disabled=dbState!=='ok'||!changed||(c.dataset.req==='1'&&v==='no'&&!ta.value.trim())}
 async function showSaved(c){const s=saved[c.dataset.item],m=c.querySelector('.msg');
   if(!s){m.className='msg';m.textContent='No status yet · Henüz durum yok';return}
-  let who='';try{if(user&&s.by){const p=await user.profiles([s.by]);who=(p[s.by]&&p[s.by].name)||''}}catch(e){}
+  let who=s.byName||'';if(!who)try{if(user&&s.by){const p=await user.profiles([s.by]);who=(p[s.by]&&p[s.by].name)||''}}catch(e){}
   m.className='msg ok';m.textContent='Saved · Kaydedildi — '+fmt(s.at)+(who?' · '+who:'')}
 function paintStatus(c){const m=c.querySelector('.msg');
   if(dbState==='wait'){m.className='msg';m.textContent='Loading… · Yükleniyor…';return}
@@ -225,7 +231,9 @@ window.addEventListener('hashchange',route);route();
 
 const t=setTimeout(()=>{if(dbState==='wait'){dbState='fail';refresh()}},10000);
 (async()=>{try{db=window.claude&&await window.claude.use('db');user=window.claude&&await window.claude.use('user')}catch(e){}
-  if(!db){clearTimeout(t);dbState='fail';refresh();return}
+  if(!db){SB=true;document.querySelectorAll('.it').forEach(c=>setupStatus(c,CUR));
+    const load=async()=>{try{await sbLoad();clearTimeout(t);dbState='ok'}catch(e){if(dbState!=='ok'){clearTimeout(t);dbState='fail'}}refresh()};
+    await load();setInterval(load,30000);return}
   try{if(user)me=await user.id()}catch(e){}
   db.collection('status').onSnapshot(snap=>{clearTimeout(t);dbState='ok';snap.docs.forEach(d=>{saved[d.id]=d.data()});refresh()},()=>{clearTimeout(t);dbState='fail';refresh()});
 })();
