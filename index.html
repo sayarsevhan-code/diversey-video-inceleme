@@ -190,7 +190,7 @@ function renderVideo(v){
     '<div class="col"><h4>ISSUE · SORUN</h4><p>'+esc(it.issue.en)+'</p><p class="tr">'+esc(it.issue.tr)+'</p><h4>WHY · GEREKÇE</h4><p>'+esc(it.why.en)+'</p><p class="tr">'+esc(it.why.tr)+'</p></div>'+
     '<div class="col fix"><h4>'+(it.req?'CORRECTION · DÜZELTME':'SUGGESTION · ÖNERİ')+'</h4><p>'+esc(it.fix.en)+'</p><p class="tr">'+esc(it.fix.tr)+'</p></div></div><div class="st"></div></article>'});
   h+='</section>'+(v.notes||[]).map(n=>'<section class="note"><h4>NOTE · NOT · '+esc(n.title)+'</h4><p>'+esc(n.en)+'</p><p class="tr">'+esc(n.tr)+'</p></section>').join('')+
-    '<p class="foot">Scene and action numbers follow the brief record; “Prod.” codes follow the production sheet. · Sahne ve aksiyon numaraları brif kaydına, “Prod.” kodları prodüksiyon föyüne göredir.</p>';
+    '<section class="note" id="gnotes" hidden></section><p class="foot">Scene and action numbers follow the brief record; “Prod.” codes follow the production sheet. · Sahne ve aksiyon numaraları brif kaydına, “Prod.” kodları prodüksiyon föyüne göredir.</p>';
   app.innerHTML=h;
   app.querySelectorAll('.rg a').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();const t=document.getElementById(a.dataset.go);if(t)t.scrollIntoView({behavior:'smooth',block:'start'})}));
   app.querySelectorAll('.it').forEach(c=>setupStatus(c,v));
@@ -201,6 +201,22 @@ const SBH={apikey:SB_KEY,Authorization:'Bearer '+SB_KEY,'Content-Type':'applicat
 async function sbLoad(){const r=await fetch(SB_URL+'?select=item,video,status,note,by_name,created_at&order=created_at.asc',{headers:SBH});if(!r.ok)throw 0;
   (await r.json()).forEach(x=>{saved[x.item]={item:x.item,video:x.video,status:x.status,note:x.note||'',at:x.created_at,byName:x.by_name||''}})}
 async function sbSave(d){const r=await fetch(SB_URL,{method:'POST',headers:SBH,body:JSON.stringify({item:d.item,video:d.video,report:(d.report||'').split(' · ').pop().slice(0,20),status:d.status,note:d.note,by_name:d.byName})});if(!r.ok)throw 0}
+const NB_URL='https://npthlqegwvosaijjchcd.supabase.co/rest/v1/review_notes';
+async function setupNotes(v){const box=document.getElementById('gnotes');if(!box||!SB)return;box.hidden=false;
+  box.innerHTML='<h4>NOTES · NOTLAR</h4><p class="tr" style="margin-top:0">General comments on this video. Your name is required. · Bu videoyla ilgili genel notlar. Adınızı yazmanız zorunludur.</p>'+
+  '<div class="nlist"></div><div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><input class="gn-name" maxlength="80" placeholder="Your name (required) · Adınız (zorunlu)" style="flex:1;min-width:180px;padding:7px 10px;border:1px solid #cfd8dc;border-radius:8px;font:inherit"></div>'+
+  '<textarea class="gn-text" maxlength="2000" placeholder="Your note · Notunuz" style="width:100%;min-height:80px;margin-top:8px;padding:8px 10px;border:1px solid #cfd8dc;border-radius:8px;font:inherit;box-sizing:border-box"></textarea>'+
+  '<div class="row" style="margin-top:8px"><button type="button" class="gn-btn" disabled>Add note · Not ekle</button><span class="msg gn-msg"></span></div>';
+  const nm=box.querySelector('.gn-name'),tx=box.querySelector('.gn-text'),bt=box.querySelector('.gn-btn'),ms=box.querySelector('.gn-msg');
+  try{nm.value=localStorage.getItem('dv_name')||''}catch(e){}
+  const chk=()=>{const okN=nm.value.trim().length>=2,okT=tx.value.trim().length>0;bt.disabled=!(okN&&okT);nm.style.borderColor=(okT&&!okN)?'#d0352a':'#cfd8dc';ms.className='msg';ms.textContent=(okT&&!okN)?'Enter your name to add a note · Not eklemek için adınızı yazın':''};
+  nm.addEventListener('input',chk);tx.addEventListener('input',chk);
+  const load=async()=>{try{const r=await fetch(NB_URL+'?select=by_name,note,created_at&video=eq.'+encodeURIComponent(v.slug)+'&order=created_at.desc',{headers:SBH});if(!r.ok)throw 0;const a=await r.json();
+    box.querySelector('.nlist').innerHTML=a.length?a.map(x=>'<div style="border-top:1px solid #e3e8ea;padding:8px 0"><div style="font-size:12px;color:#5b6b73"><b>'+esc(x.by_name)+'</b> · '+fmt(x.created_at)+'</div><div style="white-space:pre-wrap">'+esc(x.note)+'</div></div>').join(''):'<p style="color:#5b6b73;margin:6px 0">No notes yet · Henüz not yok</p>'}catch(e){box.querySelector('.nlist').innerHTML='<p class="msg err">Notes could not be loaded · Notlar yüklenemedi</p>'}};
+  bt.addEventListener('click',async()=>{bt.disabled=true;ms.className='msg';ms.textContent='Saving… · Kaydediliyor…';
+    try{const r=await fetch(NB_URL,{method:'POST',headers:SBH,body:JSON.stringify({video:v.slug,by_name:nm.value.trim(),note:tx.value.trim()})});if(!r.ok)throw 0;
+      try{localStorage.setItem('dv_name',nm.value.trim())}catch(e){};tx.value='';ms.className='msg ok';ms.textContent='Note added · Not eklendi';await load()}catch(e){ms.className='msg err';ms.textContent='Could not save · Kaydedilemedi';chk()}});
+  await load();clearInterval(window.__gnT);window.__gnT=setInterval(load,30000)}
 function setupStatus(c,v){CUR=v;const id=c.dataset.item,st=c.querySelector('.st');
   st.innerHTML='<div class="row" role="radiogroup" aria-label="Status"><span class="lab">Status · Durum</span>'+OPTS.map(([val,l])=>'<label data-v="'+val+'"><input type="radio" name="s-'+id+'" value="'+val+'"><i></i>'+l+'</label>').join('')+'</div>'+
   (SB?'<div class="row"><input class="nm" maxlength="80" placeholder="Your name (required) · Adınız (zorunlu)" style="flex:1;min-width:180px;padding:7px 10px;border:1px solid #cfd8dc;border-radius:8px;font:inherit"></div>':'')+'<textarea hidden placeholder="Reason (required for a required item) · Gerekçe (zorunlu maddede gerekli)"></textarea><div class="row"><button type="button" disabled>Save status · Durumu kaydet</button><span class="msg"></span></div>';
@@ -228,12 +244,12 @@ function paintStatus(c){const m=c.querySelector('.msg');
   sync(c);showSaved(c)}
 function refresh(){document.querySelectorAll('.it').forEach(paintStatus);document.querySelectorAll('[data-prog]').forEach(td=>{const v=VIDEOS.find(x=>x.slug===td.dataset.prog);if(v)td.textContent=progress(v)})}
 
-function route(){const s=location.hash.replace('#','');if(s==='all'){renderList()}else{const v=VIDEOS.find(x=>x.slug===s)||VIDEOS[VIDEOS.length-1];renderVideo(v)}window.scrollTo(0,0)}
+function route(){const s=location.hash.replace('#','');if(s==='all'){renderList()}else{const v=VIDEOS.find(x=>x.slug===s)||VIDEOS[VIDEOS.length-1];renderVideo(v);if(SB)setupNotes(v)}window.scrollTo(0,0)}
 window.addEventListener('hashchange',route);route();
 
 const t=setTimeout(()=>{if(dbState==='wait'){dbState='fail';refresh()}},10000);
 (async()=>{try{db=window.claude&&await window.claude.use('db');user=window.claude&&await window.claude.use('user')}catch(e){}
-  if(!db){SB=true;document.querySelectorAll('.it').forEach(c=>setupStatus(c,CUR));
+  if(!db){SB=true;document.querySelectorAll('.it').forEach(c=>setupStatus(c,CUR));if(CUR)setupNotes(CUR);
     const load=async()=>{try{await sbLoad();clearTimeout(t);dbState='ok'}catch(e){if(dbState!=='ok'){clearTimeout(t);dbState='fail'}}refresh()};
     await load();setInterval(load,30000);return}
   try{if(user)me=await user.id()}catch(e){}
